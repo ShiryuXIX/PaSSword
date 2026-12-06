@@ -209,11 +209,11 @@ function setVaultFormMode(mode, message = "") {
   workspace.hidden = true;
   googleSignInButton.hidden = Boolean(currentUser);
   googleSignInButton.disabled = !firebaseClient;
-  accountActions.hidden = !currentUser;
+  const isPinMode = mode === "pin-create" || mode === "pin-unlock";
+  accountActions.hidden = !currentUser || mode === "loading" || isPinMode;
   forgetDeviceKeyButton.hidden = true;
   vaultForm.hidden = !currentUser || mode === "loading";
   const isRecoveryMode = mode === "unlock";
-  const isPinMode = mode === "pin-create" || mode === "pin-unlock";
   const masterPasswordNote = document.querySelector("#master-password-note");
   masterPasswordField.hidden = !isRecoveryMode;
   masterPasswordInput.required = isRecoveryMode;
@@ -296,7 +296,9 @@ function updateSyncStatus() {
     kind = "synced";
   }
 
-  label.textContent = status;
+  if (label) {
+    label.textContent = status;
+  }
   headerSyncLabel.textContent = status;
   headerSyncStatus.hidden = !currentUser;
   headerSyncStatus.dataset.kind = kind;

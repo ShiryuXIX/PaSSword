@@ -1,5 +1,6 @@
 # Memoria del proyecto
 
+- 2026-11-21: Pendiente de prueba: recuperar contraseña mediante Google en Android y Windows, tras cerrar sesión o perder el desbloqueo local. Confirmar que la bóveda existente vuelve a abrirse y que no aparecen errores locales ni de sincronización.
 - 2026-11-21: Preferencia actual: no publicar ninguna aplicación sin preguntar primero y recibir autorización explícita. Antes de borrar copias locales antiguas de APK o instaladores Windows, preguntar también al propietario; si autoriza, borrar únicamente copias locales antiguas, conservar las Releases y descargas de GitHub y no desinstalar aplicaciones activas.
 - 2026-11-17: Preferencia del propietario: registrar aquí los cambios; al terminar una tarea, preguntar si desea publicarla. Cuando autorice una publicación, incluir la APK Android vigente y la aplicación de escritorio. Para esta tarea autorizó publicar todo.
 - 2026-11-17: Se añadió la comprobación semanal de contraseñas con Pwned Passwords por k-anonimato en Android y Windows, comprobación al editar accesos, estado local y consulta manual de emails en Have I Been Pwned. Se añadieron pruebas y documentación de privacidad.

@@ -684,6 +684,14 @@ class _VaultAccessScreenState extends State<_VaultAccessScreen> {
                     const SizedBox(height: 18),
                     _MessageBanner(message: controller.errorMessage!),
                   ],
+                  if (!widget.create && controller.metadata == null) ...[
+                    const SizedBox(height: 12),
+                    OutlinedButton.icon(
+                      onPressed: _submitting ? null : controller.refreshVault,
+                      icon: const Icon(Icons.refresh),
+                      label: const Text('Volver a intentar'),
+                    ),
+                  ],
                   if (widget.create) ...[
                     const SizedBox(height: 24),
                     FilledButton(
@@ -1109,6 +1117,17 @@ class _VaultScreenState extends State<_VaultScreen> {
                   ],
                 ),
               ),
+              if (controller.hasPinKey)
+                const PopupMenuItem(
+                  value: 'changePin',
+                  child: Row(
+                    children: [
+                      Icon(Icons.pin_outlined, size: 20),
+                      SizedBox(width: 12),
+                      Text('Cambiar PIN'),
+                    ],
+                  ),
+                ),
               const PopupMenuItem(
                 value: 'recover',
                 child: Row(
@@ -1129,17 +1148,6 @@ class _VaultScreenState extends State<_VaultScreen> {
                   ],
                 ),
               ),
-              if (controller.hasPinKey)
-                const PopupMenuItem(
-                  value: 'changePin',
-                  child: Row(
-                    children: [
-                      Icon(Icons.pin_outlined, size: 20),
-                      SizedBox(width: 12),
-                      Text('Cambiar PIN'),
-                    ],
-                  ),
-                ),
               const PopupMenuDivider(),
               PopupMenuItem<String>(
                 enabled: false,

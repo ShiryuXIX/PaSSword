@@ -47,6 +47,7 @@ class VaultCredential {
 }
 
 class AppController extends ChangeNotifier with WidgetsBindingObserver {
+  static const _vaultLoadTimeout = Duration(seconds: 30);
   final VaultKeyStore _keyStore = VaultKeyStore();
   final VaultPinStore _pinStore = VaultPinStore();
   final LocalAuthentication _localAuthentication = LocalAuthentication();
@@ -60,9 +61,11 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
   StreamSubscription<User?>? _authSubscription;
   StreamSubscription<CredentialSnapshot>? _credentialSubscription;
   Timer? _idleTimer;
+  Timer? _authLoadTimer;
   Timer? _passwordExposureTimer;
   DateTime? _backgroundedAt;
   int _vaultSessionId = 0;
+  int _authLoadRevision = 0;
   int _credentialSetRevision = 0;
   bool _isCheckingPasswordExposure = false;
   User? user;
@@ -162,6 +165,9 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
     if (!force && nextUser?.uid == user?.uid && nextUser != null) {
       return;
     }
+    final requestRevision = ++_authLoadRevision;
+    _authLoadTimer?.cancel();
+    _authLoadTimer = null;
     await _credentialSubscription?.cancel();
     _credentialSubscription = null;
     _clearActiveVault();
@@ -183,16 +189,27 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
 
     stage = AppStage.loadingVault;
     notifyListeners();
+    final loadTimer = Timer(_vaultLoadTimeout, () {
+      if (_authLoadRevision != requestRevision ||
+          user?.uid != nextUser.uid ||
+          stage != AppStage.loadingVault) {
+        return;
+      }
+      stage = AppStage.unlockVault;
+      errorMessage = 'No se pudo cargar la bóveda en 30 segundos. Comprueba la conexión e inténtalo de nuevo.';
+      notifyListeners();
+    });
+    _authLoadTimer = loadTimer;
     try {
       final rawMetadata = await _service!.readMetadata(nextUser.uid);
-      if (user?.uid != nextUser.uid) {
+      if (!_isCurrentAuthLoad(requestRevision, nextUser)) {
         return;
       }
       if (rawMetadata == null) {
         final orphanedRecoveryKey = await _service!.readRecoveryKey(
           nextUser.uid,
         );
-        if (user?.uid != nextUser.uid) {
+        if (!_isCurrentAuthLoad(requestRevision, nextUser)) {
           orphanedRecoveryKey?.fillRange(0, orphanedRecoveryKey.length, 0);
           return;
         }
@@ -204,7 +221,7 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
         }
         stage = AppStage.createVault;
         biometricAvailable = await _isBiometricAvailable();
-        if (user?.uid != nextUser.uid) {
+        if (!_isCurrentAuthLoad(requestRevision, nextUser)) {
           return;
         }
         notifyListeners();
@@ -220,10 +237,19 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
       }
 
       hasBiometricKey = await _keyStore.hasBiometricKey(nextUser.uid);
+      if (!_isCurrentAuthLoad(requestRevision, nextUser)) {
+        return;
+      }
       hasPinKey = await _pinStore.hasPin(nextUser.uid);
+      if (!_isCurrentAuthLoad(requestRevision, nextUser)) {
+        return;
+      }
       biometricAvailable = await _isBiometricAvailable();
+      if (!_isCurrentAuthLoad(requestRevision, nextUser)) {
+        return;
+      }
       await _keyStore.forgetLegacyKey(nextUser.uid);
-      if (user?.uid != nextUser.uid) {
+      if (!_isCurrentAuthLoad(requestRevision, nextUser)) {
         return;
       }
       if (hasBiometricKey || hasPinKey) {
@@ -233,7 +259,7 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
       }
 
       final recoveryKey = await _service!.readRecoveryKey(nextUser.uid);
-      if (user?.uid != nextUser.uid) {
+      if (!_isCurrentAuthLoad(requestRevision, nextUser)) {
         recoveryKey?.fillRange(0, recoveryKey.length, 0);
         return;
       }
@@ -248,7 +274,7 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
             'La llave de recuperación de Google no coincide con esta bóveda. No se abrió para proteger tus datos.',
           );
         }
-        if (user?.uid != nextUser.uid) {
+        if (!_isCurrentAuthLoad(requestRevision, nextUser)) {
           recoveryKey.fillRange(0, recoveryKey.length, 0);
           return;
         }
@@ -259,19 +285,19 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
 
       stage = AppStage.unlockVault;
     } on FirebaseException catch (error) {
-      if (user?.uid != nextUser.uid) {
+      if (!_isCurrentAuthLoad(requestRevision, nextUser)) {
         return;
       }
       stage = AppStage.unlockVault;
       errorMessage = 'No se pudo leer la bóveda. Código: ${error.code}.';
     } on FormatException catch (error) {
-      if (user?.uid != nextUser.uid) {
+      if (!_isCurrentAuthLoad(requestRevision, nextUser)) {
         return;
       }
       stage = AppStage.unlockVault;
       errorMessage = error.message;
     } on PlatformException catch (error) {
-      if (user?.uid != nextUser.uid) {
+      if (!_isCurrentAuthLoad(requestRevision, nextUser)) {
         return;
       }
       stage = AppStage.unlockVault;
@@ -279,14 +305,22 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
           'No se pudo leer la llave guardada. Revisa la conexión y vuelve a iniciar sesión. Código: ${error.code}.';
       biometricAvailable = await _isBiometricAvailable();
     } on StateError catch (error) {
-      if (user?.uid != nextUser.uid) {
+      if (!_isCurrentAuthLoad(requestRevision, nextUser)) {
         return;
       }
       stage = AppStage.unlockVault;
       errorMessage = error.message.toString();
+    } finally {
+      loadTimer.cancel();
+      if (identical(_authLoadTimer, loadTimer)) {
+        _authLoadTimer = null;
+      }
     }
     notifyListeners();
   }
+
+  bool _isCurrentAuthLoad(int revision, User activeUser) =>
+      _authLoadRevision == revision && user?.uid == activeUser.uid;
 
   Future<void> refreshVault() async {
     final activeUser = user;
@@ -1157,7 +1191,9 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _authLoadRevision++;
     _idleTimer?.cancel();
+    _authLoadTimer?.cancel();
     _passwordExposureTimer?.cancel();
     unawaited(_authSubscription?.cancel());
     unawaited(_credentialSubscription?.cancel());

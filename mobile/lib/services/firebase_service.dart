@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
@@ -33,6 +34,8 @@ class CredentialSnapshot {
 }
 
 class FirebaseService {
+  static const _serverReadTimeout = Duration(seconds: 8);
+
   FirebaseService({
     FirebaseAuth? auth,
     FirebaseFirestore? firestore,
@@ -74,40 +77,68 @@ class FirebaseService {
   CollectionReference<Map<String, dynamic>> _credentialsRef(String uid) =>
       _firestore.collection('users/$uid/credentials');
 
-  Future<Map<String, Object?>?> readMetadata(String uid) async {
-    final reference = _metadataRef(uid);
+  Future<DocumentSnapshot<Map<String, dynamic>>?> _readCachedDocument(
+    DocumentReference<Map<String, dynamic>> reference,
+  ) async {
+    final snapshot = await reference.get(
+      const GetOptions(source: Source.cache),
+    );
+    return snapshot.exists ? snapshot : null;
+  }
+
+  Future<DocumentSnapshot<Map<String, dynamic>>> _readServerOrCache(
+    DocumentReference<Map<String, dynamic>> reference,
+  ) async {
     try {
-      final snapshot = await reference.get(
-        const GetOptions(source: Source.server),
-      );
-      return snapshot.exists ? snapshot.data() : null;
+      return await reference
+          .get(const GetOptions(source: Source.server))
+          .timeout(_serverReadTimeout);
     } on FirebaseException catch (error) {
       if (error.code != 'unavailable' && error.code != 'deadline-exceeded') {
         rethrow;
       }
-      final snapshot = await reference.get(
-        const GetOptions(source: Source.cache),
-      );
-      return snapshot.exists ? snapshot.data() : null;
+      final cachedSnapshot = await _readCachedDocument(reference);
+      if (cachedSnapshot != null) {
+        return cachedSnapshot;
+      }
+      rethrow;
+    } on TimeoutException {
+      final cachedSnapshot = await _readCachedDocument(reference);
+      if (cachedSnapshot != null) {
+        return cachedSnapshot;
+      }
+      rethrow;
     }
   }
 
-  Future<Uint8List?> readRecoveryKey(String uid) async {
-    final reference = _recoveryKeyRef(uid);
-    try {
-      final snapshot = await reference.get(
-        const GetOptions(source: Source.server),
-      );
-      return snapshot.exists ? decodeRecoveryKey(snapshot.data()) : null;
-    } on FirebaseException catch (error) {
-      if (error.code != 'unavailable' && error.code != 'deadline-exceeded') {
-        rethrow;
+  Future<Map<String, Object?>?> readMetadata(
+    String uid, {
+    bool preferCache = false,
+  }) async {
+    final reference = _metadataRef(uid);
+    if (preferCache) {
+      final cachedSnapshot = await _readCachedDocument(reference);
+      if (cachedSnapshot != null) {
+        return cachedSnapshot.data();
       }
-      final snapshot = await reference.get(
-        const GetOptions(source: Source.cache),
-      );
-      return snapshot.exists ? decodeRecoveryKey(snapshot.data()) : null;
     }
+    final snapshot = await _readServerOrCache(reference);
+    return snapshot.exists ? snapshot.data() : null;
+  }
+
+  Future<Uint8List?> readRecoveryKey(
+    String uid, {
+    bool preferCache = false,
+  }) async {
+    final reference = _recoveryKeyRef(uid);
+    if (preferCache) {
+      final cachedSnapshot = await _readCachedDocument(reference);
+      if (cachedSnapshot != null) {
+        return decodeRecoveryKey(cachedSnapshot.data());
+      }
+    }
+    final snapshot = await _readServerOrCache(reference);
+    return snapshot.exists ? decodeRecoveryKey(snapshot.data()) : null;
   }
 
   static Uint8List decodeRecoveryKey(Map<String, dynamic>? data) {

@@ -201,13 +201,17 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
     });
     _authLoadTimer = loadTimer;
     try {
-      final rawMetadata = await _service!.readMetadata(nextUser.uid);
+      final rawMetadata = await _service!.readMetadata(
+        nextUser.uid,
+        preferCache: !force,
+      );
       if (!_isCurrentAuthLoad(requestRevision, nextUser)) {
         return;
       }
       if (rawMetadata == null) {
         final orphanedRecoveryKey = await _service!.readRecoveryKey(
           nextUser.uid,
+          preferCache: !force,
         );
         if (!_isCurrentAuthLoad(requestRevision, nextUser)) {
           orphanedRecoveryKey?.fillRange(0, orphanedRecoveryKey.length, 0);
@@ -258,7 +262,10 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
         return;
       }
 
-      final recoveryKey = await _service!.readRecoveryKey(nextUser.uid);
+      final recoveryKey = await _service!.readRecoveryKey(
+        nextUser.uid,
+        preferCache: !force,
+      );
       if (!_isCurrentAuthLoad(requestRevision, nextUser)) {
         recoveryKey?.fillRange(0, recoveryKey.length, 0);
         return;
@@ -304,6 +311,12 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
       errorMessage =
           'No se pudo leer la llave guardada. Revisa la conexión y vuelve a iniciar sesión. Código: ${error.code}.';
       biometricAvailable = await _isBiometricAvailable();
+    } on TimeoutException {
+      if (!_isCurrentAuthLoad(requestRevision, nextUser)) {
+        return;
+      }
+      stage = AppStage.unlockVault;
+      errorMessage = 'Firebase tardó demasiado en responder. Revisa la conexión y vuelve a intentarlo.';
     } on StateError catch (error) {
       if (!_isCurrentAuthLoad(requestRevision, nextUser)) {
         return;
